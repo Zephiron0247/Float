@@ -1,0 +1,117 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Float — Self-Expiring Notes</title>
+  <style>
+    body { font-family: system-ui, sans-serif; max-width: 620px; margin: 40px auto; padding: 0 16px; background: #0f172a; color: #e2e8f0; }
+    h1 { margin-bottom: 4px; }
+    .sub { color: #94a3b8; margin-top: 0; margin-bottom: 24px; }
+    .card { background: #1e293b; padding: 18px; border-radius: 12px; margin-bottom: 18px; }
+    textarea { width: 100%; height: 80px; padding: 10px; border-radius: 8px; border: 1px solid #334155; background: #0f172a; color: #fff; box-sizing: border-box; font-size: 15px; }
+    .row { display: flex; gap: 10px; margin-top: 12px; align-items: center; }
+    select, input, button { padding: 9px 12px; border-radius: 8px; border: 1px solid #334155; background: #0f172a; color: #fff; font-size: 14px; }
+    input { width: 80px; }
+    button { background: #38bdf8; color: #0f172a; font-weight: 600; border: none; cursor: pointer; }
+    button:hover { background: #7dd3fc; }
+    .note-item { display: flex; justify-content: space-between; align-items: center; padding: 12px; background: #0f172a; border-radius: 8px; margin-top: 10px; }
+    .badge { font-size: 13px; color: #38bdf8; margin-left: 8px; }
+    .msg { padding: 14px; border-radius: 8px; margin-bottom: 18px; display: none; white-space: pre-wrap; }
+    .msg.ok { background: #064e3b; color: #d1fae5; display: block; }
+    .msg.err { background: #7f1d1d; color: #fee2e2; display: block; }
+  </style>
+</head>
+<body>
+  <h1>Float</h1>
+  <p class="sub">Messages that float away after a set number of views or seconds.</p>
+
+  <div class="card">
+    <textarea id="text" placeholder="Write a secret or temporary note..."></textarea>
+    <div class="row">
+      <select id="mode">
+        <option value="views">Burn after views</option>
+        <option value="seconds">Burn after seconds</option>
+      </select>
+      <input id="limit" type="number" min="1" value="3" />
+      <button onclick="createNote()">Float It</button>
+    </div>
+  </div>
+
+  <div id="output" class="msg"></div>
+
+  <div class="card">
+    <strong>Active Floating Notes</strong>
+    <div id="list" style="margin-top: 8px; color: #94a3b8;">No active notes yet.</div>
+  </div>
+
+  <script>
+    const out = document.getElementById("output");
+
+    function showMsg(text, isErr = false) {
+      out.className = "msg " + (isErr ? "err" : "ok");
+      out.textContent = text;
+    }
+
+    async function createNote() {
+      const text = document.getElementById("text").value;
+      const mode = document.getElementById("mode").value;
+      const limit = document.getElementById("limit").value;
+
+      const res = await fetch("/notes", { method: "POST", body: `${mode}|${limit}|${text}` });
+      const data = await res.text();
+
+      if (!res.ok) return showMsg(data, true);
+      document.getElementById("text").value = "";
+      showMsg(`Note #${data} is now floating!`);
+      loadNotes();
+    }
+
+    async function openNote(id) {
+      const res = await fetch(`/open/${id}`, { method: "POST" });
+      const data = await res.text();
+
+      if (!res.ok) {
+        showMsg(data, true);
+        return loadNotes();
+      }
+      const sep = data.indexOf("|");
+      const label = data.slice(0, sep);
+      const text = data.slice(sep + 1);
+      showMsg(`Note #${id} (${label}):\n\n${text}`);
+      loadNotes();
+    }
+
+    async function loadNotes() {
+      const res = await fetch("/notes");
+      const data = (await res.text()).trim();
+      const list = document.getElementById("list");
+      list.innerHTML = "";
+
+      if (!data) {
+        list.textContent = "No active notes yet.";
+        return;
+      }
+
+      data.split("\n").forEach((line) => {
+        const [id, label] = line.split("|");
+        const row = document.createElement("div");
+        row.className = "note-item";
+
+        const left = document.createElement("div");
+        left.innerHTML = `<strong>Note #${id}</strong><span class="badge">${label}</span>`;
+
+        const btn = document.createElement("button");
+        btn.textContent = "Open";
+        btn.onclick = () => openNote(id);
+
+        row.append(left, btn);
+        list.appendChild(row);
+      });
+    }
+
+    loadNotes();
+    setInterval(loadNotes, 2000);
+  </script>
+</body>
+</html>

@@ -38,3 +38,7 @@ dist/
 # Anchor / Solana
 .anchor/
 test-ledger/
+
+# Added by cargo
+
+/target
