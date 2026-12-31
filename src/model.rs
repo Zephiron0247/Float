@@ -14,7 +14,7 @@ pub enum ExpiryRule {
 // The main data box for a single floating note.
 #[derive(Debug, Clone)]
 pub struct Note{
-    pub id: u64,           // Unique number for this note (1, 2, 3...)
+    pub id: String,           // Unique number for this note (1, 2, 3...) | // Secret code like "k9x2m7p4q1"
     pub text: String,      // The actual message
     pub rule: ExpiryRule,  // Either Views(...) or Seconds(...)
     pub created_at: Instant,  // Exact moment the note was born
@@ -22,7 +22,7 @@ pub struct Note{
 
 // Attach actions (methods) directly to `Note`.
 impl Note {
-    pub fn new(id: u64, text: String, rule: ExpiryRule) -> Result<Self, FloatError> {
+    pub fn new(id: String, text: String, rule: ExpiryRule) -> Result<Self, FloatError> {
         // Reject notes that are empty or only spaces.
         if text.trim().is_empty() {
             return Err(FloatError::EmptyText)

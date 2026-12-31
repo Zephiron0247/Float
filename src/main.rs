@@ -5,17 +5,20 @@ mod rules;
 mod store;
 
 // `Read` lets us read the text body sent by the browser in POST requests.
-use std::io::Read;
+// use std::io::Read;
 use model::ExpiryRule;
 use store::NoteStore;
 use tiny_http::{Header, Method, Response, Server};
 
 const HTML: &str = include_str!("../index.html");
 
+
 // Bakes `index.html` (from your root Float folder) directly into our app.
 fn main(){
     // Start our local web server on port 8080.
-    let server = Server::http("127.0.0.1:8080").expect("Failed to start server");
+    let port = std::env::var("PORT").unwrap_or_else(|_| "8080".to_string());
+    let addr = format!("0.0.0.0:{}", port);
+    let server = Server::http(&addr).expect("Failed to start server");
     let mut store = NoteStore::new();
 
     println!("Float is running! Open http:127.0.0.1:8080 in your browser.");
@@ -26,7 +29,7 @@ fn main(){
         let url = request.url().to_string();
 
         // If the browser asks for the homepage, send our HTML file.
-        if method == Method::Get && url == "/" {
+        if method == Method::Get && (url == "/" || url.starts_with("/?")) {
             let header = Header::from_bytes(&b"Content-Type"[..], &b"text/html; charset=utf-8"[..]).unwrap();
             let _ = request.respond(Response::from_string(HTML).with_header(header));
             continue;
@@ -45,17 +48,20 @@ fn main(){
 // Routes API requests to `NoteStore` and returns `(http_status_code, reply_text)`.
 fn handle_api(store: &mut NoteStore, method: &Method, url: &str, body: &str) -> (u16, String) {
     match(method, url) {
-        // 1. Return all active notes as lines of `id|status_label`.
-        (&Method::Get, "/notes") => {
-            let lines: Vec<String> = store
-                .list_active()
-                .into_iter()
-                .map(|(id, label)| format!("{}|{}", id, label))
-                .collect();
-            (200, lines.join("\n"))
-        }
+        // Keep-awake endpoint for Render + UptimeRobot/cron-job.org
+        (&Method::Get, "/health") => (200, "ok".to_string()),
 
-        // 2. Create a new note from `mode|limit|text` (e.g., `views|3|Hello`).
+        // // 1. Return all active notes as lines of `id|status_label`.
+        // (&Method::Get, "/notes") => {
+        //     let lines: Vec<String> = store
+        //         .list_active()
+        //         .into_iter()
+        //         .map(|(id, label)| format!("{}|{}", id, label))
+        //         .collect();
+        //     (200, lines.join("\n"))
+        // }
+
+        // Create a note and return its secret code
         (&Method::Post, "/notes") => {
             let parts: Vec<&str> = body.splitn(3, '|').collect();
             if parts.len() < 3 {
@@ -74,9 +80,9 @@ fn handle_api(store: &mut NoteStore, method: &Method, url: &str, body: &str) -> 
             }
         }
 
-        // 3. Open a note by ID (e.g., `/open/1`) and return `status_label|text`.
+        // Open a note by its secret code (e.g., `/open/a7k2m9p4x1`)
         (&Method::Post, path) if path.starts_with("/open/") => {
-            let id: u64 = path.strip_prefix("/open/").unwrap_or("").parse().unwrap_or(0);
+            let id = path.strip_prefix("/open/").unwrap_or("");
             match store.open(id) {
                 Ok((text, label)) => (200, format!("{}|{}", label, text)),
                 Err(e) => (404, e.to_string()),

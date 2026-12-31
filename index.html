@@ -7,50 +7,83 @@
   <style>
     body { font-family: system-ui, sans-serif; max-width: 620px; margin: 40px auto; padding: 0 16px; background: #0f172a; color: #e2e8f0; }
     h1 { margin-bottom: 4px; }
+    a { color: #38bdf8; text-decoration: none; }
     .sub { color: #94a3b8; margin-top: 0; margin-bottom: 24px; }
     .card { background: #1e293b; padding: 18px; border-radius: 12px; margin-bottom: 18px; }
-    textarea { width: 100%; height: 80px; padding: 10px; border-radius: 8px; border: 1px solid #334155; background: #0f172a; color: #fff; box-sizing: border-box; font-size: 15px; }
-    .row { display: flex; gap: 10px; margin-top: 12px; align-items: center; }
+    textarea { width: 100%; height: 90px; padding: 10px; border-radius: 8px; border: 1px solid #334155; background: #0f172a; color: #fff; box-sizing: border-box; font-size: 15px; }
+    .row { display: flex; gap: 10px; margin-top: 12px; align-items: center; flex-wrap: wrap; }
     select, input, button { padding: 9px 12px; border-radius: 8px; border: 1px solid #334155; background: #0f172a; color: #fff; font-size: 14px; }
-    input { width: 80px; }
+    input[type="number"] { width: 80px; }
+    input[type="text"] { flex: 1; min-width: 220px; }
     button { background: #38bdf8; color: #0f172a; font-weight: 600; border: none; cursor: pointer; }
     button:hover { background: #7dd3fc; }
-    .note-item { display: flex; justify-content: space-between; align-items: center; padding: 12px; background: #0f172a; border-radius: 8px; margin-top: 10px; }
-    .badge { font-size: 13px; color: #38bdf8; margin-left: 8px; }
+    .note-item { display: flex; justify-content: space-between; align-items: center; padding: 10px 12px; background: #0f172a; border-radius: 8px; margin-top: 8px; font-size: 14px; }
     .msg { padding: 14px; border-radius: 8px; margin-bottom: 18px; display: none; white-space: pre-wrap; }
     .msg.ok { background: #064e3b; color: #d1fae5; display: block; }
     .msg.err { background: #7f1d1d; color: #fee2e2; display: block; }
+    .hidden { display: none; }
   </style>
 </head>
 <body>
-  <h1>Float</h1>
-  <p class="sub">Messages that float away after a set number of views or seconds.</p>
-
-  <div class="card">
-    <textarea id="text" placeholder="Write a secret or temporary note..."></textarea>
-    <div class="row">
-      <select id="mode">
-        <option value="views">Burn after views</option>
-        <option value="seconds">Burn after seconds</option>
-      </select>
-      <input id="limit" type="number" min="1" value="3" />
-      <button onclick="createNote()">Float It</button>
-    </div>
-  </div>
+  <h1><a href="/" style="color: #fff;">Float</a></h1>
+  <p class="sub">Private self-expiring notes — share the secret link before it floats away.</p>
 
   <div id="output" class="msg"></div>
 
-  <div class="card">
-    <strong>Active Floating Notes</strong>
-    <div id="list" style="margin-top: 8px; color: #94a3b8;">No active notes yet.</div>
+  <!-- Create Note View -->
+  <div id="create-view">
+    <div class="card">
+      <textarea id="text" placeholder="Write a private, self-expiring note..."></textarea>
+      <div class="row">
+        <select id="mode">
+          <option value="views">Burn after views</option>
+          <option value="seconds">Burn after seconds</option>
+        </select>
+        <input id="limit" type="number" min="1" value="1" />
+        <button onclick="createNote()">Create Secret Link</button>
+      </div>
+    </div>
+
+    <div id="link-box" class="card hidden">
+      <strong>Your Secret Link (share this privately):</strong>
+      <div class="row">
+        <input id="secret-url" type="text" readonly />
+        <button onclick="copyLink()">Copy Link</button>
+        <button onclick="window.location.href = document.getElementById('secret-url').value">Open</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <strong>Your Recent Links (saved only on this browser)</strong>
+      <div id="my-links" style="margin-top: 8px; color: #94a3b8;">No links created on this device yet.</div>
+    </div>
+  </div>
+
+  <!-- Open Secret Note View -->
+  <div id="open-view" class="card hidden">
+    <strong>You received a floating note</strong>
+    <p style="color: #94a3b8;">Clicking below reveals the note and counts as 1 view.</p>
+    <div class="row">
+      <button id="reveal-btn" onclick="openSecretNote()">Open Secret Note</button>
+      <a href="/">Write your own note →</a>
+    </div>
   </div>
 
   <script>
     const out = document.getElementById("output");
+    const params = new URLSearchParams(window.location.search);
+    const noteId = params.get("note");
 
     function showMsg(text, isErr = false) {
       out.className = "msg " + (isErr ? "err" : "ok");
       out.textContent = text;
+    }
+
+    if (noteId) {
+      document.getElementById("create-view").classList.add("hidden");
+      document.getElementById("open-view").classList.remove("hidden");
+    } else {
+      renderMyLinks();
     }
 
     async function createNote() {
@@ -60,58 +93,55 @@
 
       const res = await fetch("/notes", { method: "POST", body: `${mode}|${limit}|${text}` });
       const data = await res.text();
-
       if (!res.ok) return showMsg(data, true);
+
+      const url = `${window.location.origin}/?note=${data}`;
       document.getElementById("text").value = "";
-      showMsg(`Note #${data} is now floating!`);
-      loadNotes();
+      document.getElementById("secret-url").value = url;
+      document.getElementById("link-box").classList.remove("hidden");
+      showMsg("Secret link ready! Only someone with this link can open it.");
+
+      saveMyLink(data, `${limit} ${mode}`);
+      renderMyLinks();
     }
 
-    async function openNote(id) {
-      const res = await fetch(`/open/${id}`, { method: "POST" });
+    async function openSecretNote() {
+      const res = await fetch(`/open/${noteId}`, { method: "POST" });
       const data = await res.text();
+      if (!res.ok) return showMsg(data, true);
 
-      if (!res.ok) {
-        showMsg(data, true);
-        return loadNotes();
-      }
       const sep = data.indexOf("|");
       const label = data.slice(0, sep);
       const text = data.slice(sep + 1);
-      showMsg(`Note #${id} (${label}):\n\n${text}`);
-      loadNotes();
+      showMsg(`Floating Note (${label}):\n\n${text}`);
     }
 
-    async function loadNotes() {
-      const res = await fetch("/notes");
-      const data = (await res.text()).trim();
-      const list = document.getElementById("list");
-      list.innerHTML = "";
+    function copyLink() {
+      navigator.clipboard.writeText(document.getElementById("secret-url").value);
+      showMsg("Copied secret link to clipboard!");
+    }
 
-      if (!data) {
-        list.textContent = "No active notes yet.";
+    function saveMyLink(id, ruleText) {
+      const saved = JSON.parse(localStorage.getItem("float_links") || "[]");
+      saved.unshift({ id, ruleText });
+      localStorage.setItem("float_links", JSON.stringify(saved.slice(0, 10)));
+    }
+
+    function renderMyLinks() {
+      const list = document.getElementById("my-links");
+      const saved = JSON.parse(localStorage.getItem("float_links") || "[]");
+      list.innerHTML = "";
+      if (!saved.length) {
+        list.textContent = "No links created on this device yet.";
         return;
       }
-
-      data.split("\n").forEach((line) => {
-        const [id, label] = line.split("|");
+      saved.forEach(({ id, ruleText }) => {
         const row = document.createElement("div");
         row.className = "note-item";
-
-        const left = document.createElement("div");
-        left.innerHTML = `<strong>Note #${id}</strong><span class="badge">${label}</span>`;
-
-        const btn = document.createElement("button");
-        btn.textContent = "Open";
-        btn.onclick = () => openNote(id);
-
-        row.append(left, btn);
+        row.innerHTML = `<span><code>${id}</code> (${ruleText})</span><a href="/?note=${id}">Open →</a>`;
         list.appendChild(row);
       });
     }
-
-    loadNotes();
-    setInterval(loadNotes, 2000);
   </script>
 </body>
 </html>
